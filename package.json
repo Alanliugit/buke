@@ -1,0 +1,16 @@
+{
+  "name": "buke-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "补课管理系统 - Cloudflare Workers + D1",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute buke_db --local --file=./schema.sql",
+    "db:init:remote": "wrangler d1 execute buke_db --remote --file=./schema.sql",
+    "db:studio": "wrangler d1 execute buke_db --local --command=\"select count(*) from lessons\""
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

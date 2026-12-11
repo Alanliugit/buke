@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "buke-system",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+
+  // 静态页面（public 目录），/api/* 优先交给 Worker 处理
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "single-page-application"
+  },
+
+  // 创建命令：npx wrangler d1 create buke_db
+  // 把命令返回的 database_id 填到下面
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "buke_db",
+      "database_id": "请替换成你自己的-D1-database-id"
+    }
+  ],
+
+  "observability": { "enabled": true }
+}

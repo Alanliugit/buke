@@ -94,6 +94,10 @@ h3 { font-size: 15px; margin: 0; font-weight: 600; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 
 /* ---------------- 概览数字卡 ---------------- */
+/* 课时只剩三天时的红色提醒（只给管理员看，老师只读页面不显示） */
+.alert-red { background: #fdecec; border: 1px solid #f3cccc; color: #c0392b; font-weight: 700;
+  font-size: 14px; border-radius: 12px; padding: 11px 15px; margin-bottom: 14px; }
+
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
 .stat { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
 .stat .label { color: var(--muted); font-size: 13px; }

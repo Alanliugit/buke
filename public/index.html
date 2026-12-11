@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#ffffff" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>补课管理系统</title>
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+<!-- ================= 登录页 ================= -->
+<div id="login" class="login-page hidden">
+  <div class="login-card">
+    <h1>补课管理系统</h1>
+    <div class="sub">上过的课、请过的假、老师的评语，一处看全</div>
+    <div class="field">
+      <label>账号</label>
+      <input type="text" id="login-user" placeholder="管理员默认 admin" autocomplete="username" />
+    </div>
+    <div class="field">
+      <label>密码</label>
+      <input type="password" id="login-pass" placeholder="请输入密码" autocomplete="current-password" />
+    </div>
+    <button class="btn primary block" id="login-btn" style="margin-top:6px">登 录</button>
+    <div class="hint" style="margin-top:14px">
+      首次使用：账号 <b>admin</b>，密码 <b>admin123</b>，登录后请在「设置」里修改。
+    </div>
+  </div>
+</div>
+
+<!-- ================= 主体 ================= -->
+<div id="app" class="hidden">
+  <header class="topbar">
+    <div class="topbar-in">
+      <div class="logo"><span class="dot"></span>补课管理系统</div>
+      <div class="cycle" id="cycle-text"></div>
+      <div class="who" id="who"></div>
+    </div>
+  </header>
+  <nav class="tabs"><div class="tabs-in" id="tabs"></div></nav>
+  <main class="wrap" id="view"></main>
+</div>
+
+<div id="modal-root"></div>
+<div id="toast" class="toast"></div>
+
+<script src="./app.js"></script>
+</body>
+</html>

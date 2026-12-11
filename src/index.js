@@ -159,10 +159,11 @@ function buildCycleLessons(paidAt, totalHours, studyCounts = 0) {
       out.push({ date, slot, planned_minutes: minutes, kind: 'study', counts: 0 });
       continue;
     }
-    // 只差一点点：就排在今天（按今天默认时长），前端会把这天标成"课时不够"提醒家长安排
+    // 只剩一点点：这天就按剩下的课时排（比如只剩 1 小时，周末也只排 1 小时），不再排满再提醒
     if (acc + minutes > totalMinutes) {
-      if (acc < totalMinutes) {
-        out.push({ date, slot, planned_minutes: minutes, kind: study ? 'study' : 'class', counts: 1 });
+      const rest = totalMinutes - acc;
+      if (rest > 0) {
+        out.push({ date, slot, planned_minutes: rest, kind: study ? 'study' : 'class', counts: 1 });
       }
       break;
     }
@@ -250,17 +251,16 @@ async function extendTail(env, paymentId) {
         .bind(paymentId, cand, defaultSlot(cand), defaultMinutes(cand), nowISO())
         .run();
       added += 1;
-      if (need <= 120) break;
       continue;
     }
     const minutes = defaultMinutes(cand);
     if (minutes > need) {
-      // 只剩一点点，不够这天的默认时长：就排在今天（按默认时长），日历会标"差Xh"提醒
+      // 只剩一点点：这天就按剩下的课时排（例如只剩 1 小时、这天是周六，也只排 1 小时）
       await env.DB.prepare(
         `INSERT INTO lessons (payment_id, date, slot, planned_minutes, kind, counts, status, is_makeup, created_at)
          VALUES (?, ?, ?, ?, ?, 1, 'pending', 0, ?)`
       )
-        .bind(paymentId, cand, defaultSlot(cand), minutes, study ? 'study' : 'class', nowISO())
+        .bind(paymentId, cand, defaultSlot(cand), need, study ? 'study' : 'class', nowISO())
         .run();
       added += 1;
       break;

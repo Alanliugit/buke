@@ -1,1 +1,16 @@
+# 依赖与本地运行产物
+node_modules/
+.wrangler/
+.dev.vars
+*.zip
 
+# 系统垃圾文件
+.DS_Store
+Thumbs.db
+
+# 本地调试 / 预览 / 截图（不参与部署，不需要进仓库）
+dev/
+screenshots/
+本地预览版.html
+public/preview-mock.js
+migrate-*.sql

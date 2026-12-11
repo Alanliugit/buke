@@ -169,9 +169,9 @@ async function init() {
   const params = new URLSearchParams(location.search);
   const share = params.get('share');
   if (share) {
+    // 只读分享页：token 只在这一次打开里生效，不写入本机登录状态；
+    // 地址栏保留 ?share=，老师刷新还能继续看
     S.token = share;
-    localStorage.setItem(STORE_TOKEN, share);
-    history.replaceState(null, '', location.pathname);
   }
   if (!S.token) return showLogin();
   try {
@@ -229,10 +229,14 @@ function renderHeader() {
   el('cycle-text').textContent = p
     ? `${fmtMD(startOf(p))} 起 · 共 ${p.total_hours} 小时 · 预计上到 ${fmtMD(cycleEnd())}`
     : '还没有登记缴费';
-  const roleLabel = me.role === 'admin' ? '管理员' : '只读';
-  const showName = me.name && me.name !== roleLabel && me.name !== me.username;
+  if (me.role !== 'admin') {
+    // 老师打开的只读分享页：不显示链接名字，也不给「退出」（点了会跳到登录页）
+    el('who').innerHTML = '<span class="badge-role viewer">只读</span>';
+    return;
+  }
+  const showName = me.name && me.name !== '管理员' && me.name !== me.username;
   el('who').innerHTML = `
-    <span class="badge-role ${me.role}">${roleLabel}</span>
+    <span class="badge-role admin">管理员</span>
     ${showName ? `<span>${esc(me.name)}</span>` : ''}
     <button class="btn sm ghost" data-act="logout">退出</button>`;
 }
@@ -300,6 +304,12 @@ function renderOverview() {
       </div>
     </div>
 
+    ${isAdmin() && fewLeftDays()
+      ? `<div class="alert-red">⚠ 课时只剩 ${fewLeftDays()} 天（未补 ${hs(st.left)}），预计 ${fmtMD(
+          cycleEnd()
+        )} 上完，请提前安排时间</div>`
+      : ''}
+
     ${isAdmin()
       ? next
         ? nextCard(next)
@@ -355,34 +365,10 @@ function nextCard(l) {
 
 /* -------- 概览月历：一眼看出哪天上了、上多久、还能上到几号 -------- */
 
-/**
- * 课时快用完了：某一天要的时长已经超过剩下能用的课时 → 这天要变颜色提醒。
- * 周一自习不计课时，所以不会被提醒。
- * 返回 { '2026-12-26': { need: 120, left: 60 }, ... }
- */
-function tightInfo() {
-  const pay = S.data.active_payment;
-  if (!pay) return null;
-  const total = Math.round(pay.total_hours * 60);
-  let used = lessons()
-    .filter((l) => l.status === 'done' && countIt(l))
-    .reduce((a, l) => a + (l.actual_minutes || l.planned_minutes), 0);
-  // 自习（周一、不计课时）也纳入，用来判断"最后一天是不是落在一个自习日上"
-  const pend = lessons()
-    .filter((l) => l.status === 'pending')
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const out = {};
-  pend.forEach((l, idx) => {
-    const left = Math.max(0, total - used);
-    if (countIt(l)) {
-      if (l.planned_minutes > left) out[l.date] = { need: l.planned_minutes, left };
-      used += l.planned_minutes;
-    } else if (isStudy(l) && idx === pend.length - 1 && left > 0 && left <= 120) {
-      // 最后一天是周一自习：不跳过这天，剩下的课时交给家长手动安排
-      out[l.date] = { study: true, need: left, left };
-    }
-  });
-  return Object.keys(out).length ? out : null;
+/** 课时只剩三天（含以下）时，概览上用红字提醒 */
+function fewLeftDays() {
+  const d = leftDays();
+  return d > 0 && d <= 3 ? d : 0;
 }
 
 /** 需要显示哪几个月：从今天（或缴费日）所在月，到本期结束所在月 */
@@ -407,8 +393,6 @@ function monthCalHTML(ym) {
   const today = S.data.today || todayStr();
   const pay = S.data.active_payment;
   const endDate = cycleEnd();
-  const tight = tightInfo();
-
   let html = `<div class="mcal"><div class="mcal-head"><b>${y} 年 ${m} 月</b></div><div class="mcal-grid">`;
   ['一', '二', '三', '四', '五', '六', '日'].forEach((d, i) => {
     html += `<div class="mc-dow ${i >= 5 ? 'we' : ''}">${d}</div>`;
@@ -449,12 +433,6 @@ function monthCalHTML(ym) {
     } else {
       cls += ' blank';
     }
-    if (tight && tight[ds]) {
-      cls += ' short';
-      inner += `<span class="mc-flag">${
-        tight[ds].study ? '可补' + hs(tight[ds].left) : '差' + hs(tight[ds].need - tight[ds].left)
-      }</span>`;
-    }
     if (ds === today) cls += ' today';
     const attr = inMonth ? ` data-act="mday" data-date="${ds}"` : '';
     html += `<div class="${cls}"${attr}>${inner}</div>`;
@@ -467,28 +445,16 @@ function monthCalCard() {
   const endDate = cycleEnd();
   const months = calMonths();
   if (!months.length) return '';
-  const pend = pendingLessons();
-  const tight = tightInfo();
-  const tightDays = tight ? Object.keys(tight).sort() : [];
   return `<div class="card">
     <div class="card-head">
       <h3>补课概况</h3>
-      <span class="muted">还剩 ${leftDays()} 天 · 未补 ${hs(calcStats().left)} · 预计上到 ${fmtMD(endDate)}${
-        tightDays.length
-          ? `<em class="mcal-warn">⚠ ${fmtMD(tightDays[0])}（${wd(tightDays[0])}）${
-              tight[tightDays[0]].study
-                ? `是周一自习，本期还剩 ${hs(tight[tightDays[0]].left)}，可以安排补课`
-                : '课时不够了，注意安排'
-            }</em>`
-          : ''
-      }</span>
+      <span class="muted">还剩 ${leftDays()} 天 · 未补 ${hs(calcStats().left)} · 预计上到 ${fmtMD(endDate)}</span>
     </div>
     <div class="mcal-wrap">${months.map(monthCalHTML).join('')}</div>
     <div class="mcal-legend">
       <span><i class="lg done"></i>已补</span>
       <span><i class="lg leave"></i>请假</span>
       <span><i class="lg pending"></i>待补 / 即将补</span>
-      ${tightInfo() ? '<span><i class="lg short"></i>课时不够 · 待安排</span>' : ''}
       <span><i class="lg study"></i>周一自习</span>
     </div>
   </div>`;
@@ -510,24 +476,6 @@ function openDayInfo(ds) {
     .filter((l) => (l.date < ds || (l.date === ds && l.status === 'done')) && l.status !== 'leave' && countIt(l))
     .reduce((a, l) => a + (l.actual_minutes || l.planned_minutes), 0);
   const leftMin = Math.max(0, totalMin - usedMin);
-  const tight = tightInfo();
-  const tightWarn =
-    tight && tight[ds]
-      ? tight[ds].study
-        ? `<div class="di-item warn">
-          <div class="di-k">课时提醒</div>
-          <div class="di-v">本期还剩 ${hm(tight[ds].left)}，这天是周一自习</div>
-          <div class="di-none">两个办法：① 点「取消自习」，把这天改成补课（上午 / 中午 / 晚上，时长可选 1 或 2 小时），扣掉课时这期就结束了；② 照常确认自习，这 ${hm(
-            tight[ds].left
-          )} 继续往后排。</div>
-        </div>`
-        : `<div class="di-item warn">
-          <div class="di-k">课时提醒</div>
-          <div class="di-v">这天默认 ${hm(tight[ds].need)}，但只剩 ${hm(tight[ds].left)}</div>
-          <div class="di-none">两个办法：点「确认上课」时把时长改成 ${hm(tight[ds].left)}；或者点「请假」，这天不扣课时，剩下的课自动往后排。</div>
-        </div>`
-      : '';
-
   const statusTag = (l) => {
     if (l.status === 'done') return '<span class="tag done">已上完</span>';
     if (l.status === 'leave') return '<span class="tag leave">请假</span>';
@@ -544,13 +492,9 @@ function openDayInfo(ds) {
           isStudy(l) && !countIt(l) ? '<span class="tag ghost">不计课时</span>' : '',
           l.is_makeup ? '<span class="tag makeup">补课</span>' : '',
         ].join('');
-        const cm = l.comment
-          ? `<div class="di-comment">${esc(l.comment)}</div>`
-          : '<div class="di-none">老师当天还没写评语</div>';
         return `<div class="di-item">
             <div class="di-k">当天补课时间</div>
             <div class="di-v">${slotLabel(l.slot)} · ${hm(min)}${statusTag(l)}${extra}</div>
-            ${cm}
           </div>`;
       })
       .join('');
@@ -561,11 +505,22 @@ function openDayInfo(ds) {
       </div>`;
   }
 
+  // 老师评语：自动带出这一天的评语（一天多节时按顺序拼起来）
+  const comments = ls.filter((l) => l.comment && l.comment.trim());
+  const commentBlock = `<div class="di-item">
+      <div class="di-k">老师评语</div>
+      ${
+        comments.length
+          ? comments.map((l) => `<div class="di-comment">${esc(l.comment)}</div>`).join('')
+          : '<div class="di-none">老师当天还没写评语</div>'
+      }
+    </div>`;
+
   openModal({
     title: `${fmtMD(ds)} ${wd(ds)}`,
     body: `<div class="di">
-      ${tightWarn}
       ${dayBlock}
+      ${commentBlock}
       <div class="di-item">
         <div class="di-k">剩余课时</div>
         <div class="di-v">${hm(leftMin)}<span class="di-note">本期 ${pay ? pay.total_hours : 0} 小时 · 到这天已补 ${hs(usedMin)}</span></div>
@@ -921,8 +876,6 @@ async function confirmStudy(id) {
 function openLesson(id, presetStatus, opts = {}) {
   const l = lessonById(id);
   if (!l) return;
-  const tn = tightInfo();
-  const tightLeft = tn && tn[l.date] ? tn[l.date].left : null;
   const admin = isAdmin();
   const cancelStudy = !!opts.cancelStudy;
   const initStatus = presetStatus || (l.status === 'done' && isStudy(l) && !countIt(l) ? 'study' : l.status);
@@ -949,11 +902,7 @@ function openLesson(id, presetStatus, opts = {}) {
       </div>
       <div class="inline"><input type="number" id="m-hour" min="1" max="6" step="1" value="${hours}" ${admin ? '' : 'disabled'} />
         <span class="muted">小时（只有 1 小时 / 2 小时两档）</span></div>
-      ${tightLeft !== null && tightLeft < 120
-        ? `<div class="hint warn">本期只剩 ${hm(tightLeft)}，时长选 ${hm(
-            tightLeft
-          )} 课时刚好用完。</div>`
-        : ''}
+
     </div>
     <div class="field"><label>状态</label>
       <div class="seg" id="m-status">
@@ -1297,8 +1246,8 @@ function openUserPassword(id, name) {
 function openShareNew() {
   openModal({
     title: '生成只读分享链接',
-    body: `<div class="field"><label>给这个链接起个名字</label>
-             <input type="text" id="s-label" value="给老师看的链接" /></div>
+    body: `<div class="field"><label>给这个链接起个名字（可不填）</label>
+             <input type="text" id="s-label" placeholder="例如：王老师" /></div>
            <div class="hint">生成后把链接发给老师，打开就能看课表和评语，无需登录，也改不了数据。</div>`,
     footer: `<button class="btn" data-act="modal-close">取消</button><button class="btn primary" id="s-save">生成</button>`,
   });

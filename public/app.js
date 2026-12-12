@@ -53,6 +53,45 @@ const shiftDate = (s, n) => {
 const isMonday = (s) => parseD(s).getDay() === 1;
 const daysInMonth = (y, m) => new Date(y, m, 0).getDate();
 
+/* 年级：小学一年级 ~ 高三，每学年分上/下学期 */
+const GRADES = [
+  ['小学', ['一年级', '二年级', '三年级', '四年级', '五年级', '六年级']],
+  ['初中', ['初一', '初二', '初三']],
+  ['高中', ['高一', '高二', '高三']],
+];
+function gradeOptions(cur) {
+  let html = '';
+  GRADES.forEach(([sec, list]) => {
+    html += `<optgroup label="${sec}">`;
+    list.forEach((g) => {
+      ['上学期', '下学期'].forEach((term) => {
+        const v = `${g}${term}`;
+        html += `<option value="${v}" ${v === cur ? 'selected' : ''}>${v}</option>`;
+      });
+    });
+    html += '</optgroup>';
+  });
+  return html;
+}
+
+function currentStudent() {
+  const list = S.data.students || [];
+  const active = S.data.active_payment;
+  if (active && active.student_name) {
+    return list.find((x) => x.id === active.student_id) || { name: active.student_name, gender: active.student_gender, grade: active.student_grade };
+  }
+  return list[0] || null;
+}
+
+function studentLine() {
+  const stu = currentStudent();
+  if (!stu || !stu.name) return '';
+  const bits = [stu.name, stu.gender, stu.grade].filter(Boolean);
+  return `<div class="student-line"><span class="stu-ico">学生</span>${bits
+    .map((b, i) => `<span class="${i === 0 ? 'stu-name' : 'stu-meta'}">${esc(b)}</span>`)
+    .join('<i class="stu-dot">·</i>')}</div>`;
+}
+
 const SLOT_LABEL = { AM: '上午', NOON: '中午', PM: '下午', EVE: '晚上' };
 const SLOT_SHORT = { AM: '上', NOON: '中', PM: '下', EVE: '晚' };
 const slotLabel = (s) => SLOT_LABEL[s] || '上午';
@@ -279,6 +318,7 @@ function renderOverview() {
   const st = calcStats();
   const next = nextLesson();
   return `
+    ${studentLine()}
     <div class="stats">
       <div class="stat">
         <div class="label">本期总课时</div>
@@ -296,7 +336,7 @@ function renderOverview() {
       <div class="stat">
         <div class="label">请假</div>
         <div class="num leave">${st.leaveCount}<span>次</span></div>
-        <div class="sub">课时已往后排</div>
+        ${st.leaveCount > 0 ? '<div class="sub">课时已往后排</div>' : ''}
       </div>
       <div class="stat">
         <div class="label">预计补课到</div>
@@ -331,7 +371,11 @@ function renderOverview() {
       <div class="card-head"><h3>缴费信息</h3><span class="muted">最近一次</span></div>
       <div class="pay-row" style="border:0;padding:0">
         <div class="pay-main">
-          <div class="pay-amount">¥ ${Number(p.amount).toLocaleString('zh-CN')}</div>
+          <div class="pay-amount">¥ ${Number(p.amount).toLocaleString('zh-CN')}${
+          p.student_name
+            ? `<span class="pay-stu">${esc(p.student_name)}${p.student_grade ? ' · ' + esc(p.student_grade) : ''}</span>`
+            : ''
+        }</div>
           <div class="pay-sub">缴费日 ${fmtMD(p.paid_at)} · 开始补课 ${fmtMD(startOf(p))} · 总课时 ${p.total_hours} 小时${p.note ? ' · ' + esc(p.note) : ''}</div>
         </div>
       </div>
@@ -684,7 +728,11 @@ function renderPayments() {
     const s = sumOf(p.id);
     rows += `<div class="pay-row">
       <div class="pay-main">
-        <div class="pay-amount">¥ ${Number(p.amount).toLocaleString('zh-CN')}</div>
+        <div class="pay-amount">¥ ${Number(p.amount).toLocaleString('zh-CN')}${
+          p.student_name
+            ? `<span class="pay-stu">${esc(p.student_name)}${p.student_grade ? ' · ' + esc(p.student_grade) : ''}</span>`
+            : ''
+        }</div>
         <div class="pay-sub">缴费日期 ${fmtMD(p.paid_at)} ${wd(p.paid_at)} · 开始补课 ${fmtMD(startOf(p))} ${wd(startOf(p))} · ${p.total_hours} 小时${
           s.min_d ? ` · ${fmtMD(s.min_d)}–${fmtMD(s.max_d)}` : ''
         }</div>
@@ -1132,12 +1180,26 @@ function openAddLesson(date, paymentId) {
 
 function openPayment() {
   const today = S.data.today || todayStr();
+  const stu = currentStudent() || {};
   openModal({
     title: '登记缴费',
     body: `
+      <div class="stu-box">
+        <div class="stu-title">学生</div>
+        <div class="field"><label>姓名</label>
+          <input type="text" id="p-sname" value="${esc(stu.name || '')}" placeholder="例如 刘知恩" /></div>
+        <div class="field"><label>性别</label>
+          <div class="seg" id="p-sgender">
+            <button data-v="女" class="${(stu.gender || '女') === '女' ? 'on' : ''}">女</button>
+            <button data-v="男" class="${stu.gender === '男' ? 'on' : ''}">男</button>
+          </div>
+        </div>
+        <div class="field"><label>年级</label>
+          <select id="p-grade">${gradeOptions(stu.grade || '四年级上学期')}</select></div>
+      </div>
       <div class="field"><label>缴费日期</label>
         <input type="date" id="p-date" value="${today}" /></div>
-      <div class="field"><label>开始补课日期（课表从这一天开始排）</label>
+      <div class="field"><label>开始补课日期（从这天开始排课）</label>
         <input type="date" id="p-start" value="${today}" /></div>
       <div class="field"><label>缴费金额（元）</label>
         <input type="number" id="p-amount" min="0" step="1" placeholder="例如 2400" /></div>
@@ -1167,8 +1229,20 @@ function openPayment() {
       $$('#p-study button').forEach((x) => x.classList.toggle('on', x === b));
     };
   });
+  let gender = (stu.gender || '女') === '男' ? '男' : '女';
+  $$('#p-sgender button').forEach((b) => {
+    b.onclick = () => {
+      gender = b.dataset.v;
+      $$('#p-sgender button').forEach((x) => x.classList.toggle('on', x === b));
+    };
+  });
   $('#p-save').onclick = async () => {
+    const sName = $('#p-sname').value.trim();
+    if (!sName) return toast('请填写学生姓名', 'err');
     const body = {
+      student_name: sName,
+      student_gender: gender,
+      student_grade: $('#p-grade').value,
       paid_at: $('#p-date').value,
       start_at: $('#p-start').value,
       amount: Number($('#p-amount').value || 0),

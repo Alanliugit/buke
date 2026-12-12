@@ -270,7 +270,8 @@ function renderHeader() {
     : '还没有登记缴费';
   if (me.role !== 'admin') {
     // 老师打开的只读分享页：不显示链接名字，也不给「退出」（点了会跳到登录页）
-    el('who').innerHTML = '<span class="badge-role viewer">只读</span>';
+    el('who').innerHTML =
+      '<span class="badge-role viewer ro-combo">只读<i class="ro-sep">·</i>可以查看补课情况和老师评语</span>';
     return;
   }
   const showName = me.name && me.name !== '管理员' && me.name !== me.username;
@@ -291,7 +292,7 @@ function renderTabs() {
 
 function renderView() {
   const v = el('view');
-  const bar = isAdmin() ? '' : `<div class="readonly-bar"><span class="ro-dot"></span>你现在是<b>只读</b>身份，可以查看补课情况和老师评语，但不能修改。</div>`;
+  const bar = ''; // 只读提示已经放到顶部，页内不再重复
   let html = '';
   if (!isAdmin()) S.tab = 'overview';
   if (S.tab === 'overview') html = renderOverview();

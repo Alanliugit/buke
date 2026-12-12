@@ -53,6 +53,9 @@ h3 { font-size: 15px; margin: 0; font-weight: 600; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .who { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+/* 只读页面顶部：只读 + 说明放在同一个胶囊里 */
+.ro-combo { display: inline-flex; align-items: center; gap: 6px; }
+.ro-combo .ro-sep { font-style: normal; opacity: .45; font-weight: 400; }
 .badge-role {
   font-size: 11px; padding: 2px 8px; border-radius: 999px;
   background: var(--primary-soft); color: var(--primary-dark); font-weight: 600;
@@ -439,6 +442,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin-left: auto; opaci
   .modal-foot { padding: 12px 14px; }
   .field > label { font-size: 13px; line-height: 1.45; }
   .student-line { padding: 9px 12px; font-size: 13.5px; gap: 6px; }
+  /* 只读那句话跟在「只读」后面，窄屏收一点字距，放不下时自动换行不挤 */
+  .topbar-in { flex-wrap: wrap; row-gap: 4px; gap: 8px; }
+  .ro-combo { font-size: 10.5px; padding: 2px 7px; gap: 5px; }
+  .who { flex-wrap: wrap; row-gap: 4px; white-space: normal; }
   .stu-box { padding: 10px 12px 0; }
 }
 @media (max-width: 380px) {

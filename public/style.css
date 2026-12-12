@@ -157,9 +157,10 @@ h3 { font-size: 15px; margin: 0; font-weight: 600; }
 /* 时段缩到右下角 */
 .mc-s { font-size: 9.5px; color: var(--muted); line-height: 1.15; text-align: center; }
 
-.mc-cell.done { background: var(--done-soft); border-color: #cdeedd; }
-.mc-cell.done .mc-h { color: #0b7a45; }
-.mc-cell.done .mc-s { color: #3f9a6d; }
+.mc-cell.done { background: #2f6fe4; border: 1px solid #2359c4; box-shadow: 0 2px 6px -3px rgba(37, 99, 235, .7); }
+.mc-cell.done .mc-dnum { color: rgba(255, 255, 255, .82); }
+.mc-cell.done .mc-h { color: #ffffff; }
+.mc-cell.done .mc-s { color: rgba(255, 255, 255, .82); }
 
 .mc-cell.leave { background: #fdecec; border-color: #f8d4d4; }
 .mc-cell.leave .mc-h { color: #c0392b; font-size: 12px; }
@@ -169,17 +170,18 @@ h3 { font-size: 15px; margin: 0; font-weight: 600; }
 .mc-cell.blank .mc-dnum { color: #cbd2dd; }
 .mc-cell.pending .mc-h { color: #c2cbd9; }
 
-.mc-cell.study.done { background: var(--study-soft); border-color: #cbe9e9; }
-.mc-cell.study.done .mc-h { color: #0b6f71; }
+.mc-cell.study.done { background: #149a9c; border-color: #0d7e80; box-shadow: 0 2px 6px -3px rgba(15, 139, 141, .7); }
+.mc-cell.study.done .mc-dnum { color: rgba(255, 255, 255, .82); }
+.mc-cell.study.done .mc-h { color: #ffffff; }
 .mc-cell.study { background: #f3fbfb; border-color: #e3f2f2; }
 .mc-cell.study .mc-h { color: #7fbfc0; }
 .mc-cell.study.ghost .mc-h { color: #c5dede; }
 
-.mc-cell.today { box-shadow: inset 0 0 0 2px var(--primary); }
+.mc-cell.today { outline: 2px solid #1d4ed8; outline-offset: 1px; }
 
 .mcal-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 12px; }
 .mcal-legend i.lg { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 5px; }
-.mcal-legend i.done { background: #b7e4cc; }
+.mcal-legend i.done { background: #2f6fe4; }
 .mcal-legend i.leave { background: #f6bfbf; }
 .mcal-legend i.pending { background: #dfe5ee; }
 .mcal-legend i.study { background: #bfe3e3; }
@@ -306,6 +308,16 @@ input[type="text"], input[type="password"], input[type="number"], input[type="da
 input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
 textarea { resize: vertical; min-height: 96px; line-height: 1.65; }
 input::placeholder, textarea::placeholder { color: #b3bcc9; }
+/* iOS Safari 的日期控件自带内在宽度，必须显式收口，否则会撑出屏幕 */
+.field input, .field select, .field textarea { width: 100%; max-width: 100%; min-width: 0; }
+input[type="date"] {
+  -webkit-appearance: none; appearance: none; display: block;
+  width: 100%; max-width: 100%; min-width: 0; text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; min-width: 0; }
+input[type="date"]::-webkit-calendar-picker-indicator { margin-left: auto; opacity: .5; flex: none; }
+.modal-body, .field, .di { min-width: 0; }
+.modal-body { overflow-x: hidden; }
 .inline { display: flex; align-items: center; gap: 8px; }
 .inline input { width: 110px; }
 .quick { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
@@ -379,8 +391,11 @@ input::placeholder, textarea::placeholder { color: #b3bcc9; }
   .cal .dnum { font-size: 11px; }
   .cal .rest-label { display: none; }
   .mcal-wrap { grid-template-columns: 1fr; gap: 14px; }
-  .mc-cell { min-height: 46px; border-radius: 8px; }
-  .mc-h { font-size: 12px; }
+  .mc-cell { min-height: 50px; border-radius: 8px; padding: 16px 2px 6px; }
+  .mc-h { font-size: 13px; }
+  .mc-dnum { font-size: 11.5px; top: 2px; left: 4px; color: #5f6d80; }
+  /* 手机弹窗底部按钮别被提示条压住 */
+  .toast { bottom: 96px; }
   .mc-s { font-size: 8px; }
   .mc-cell.leave .mc-h { font-size: 11px; }
   .chip { font-size: 9px; padding: 2px 2px; border-radius: 5px; }
@@ -393,8 +408,16 @@ input::placeholder, textarea::placeholder { color: #b3bcc9; }
   .lesson-row { align-items: flex-start; flex-wrap: wrap; padding: 11px 12px; }
   .lr-right { width: 100%; justify-content: flex-end; }
   .tabs { top: 51px; }
-  .modal { border-radius: 18px 18px 0 0; max-height: 92vh; }
+  .modal { border-radius: 18px 18px 0 0; max-height: 92vh; width: 100%; }
   .mask { align-items: flex-end; padding: 0; }
+  /* iPhone 上输入框字号必须 >=16px，否则 Safari 聚焦时会自动放大整页，日期行就跑到屏幕外面 */
+  input[type="text"], input[type="password"], input[type="number"], input[type="date"], select, textarea {
+    font-size: 16px; padding: 11px 12px;
+  }
+  .modal-body { padding: 14px 14px 6px; }
+  .modal-head { padding: 13px 14px; }
+  .modal-foot { padding: 12px 14px; }
+  .field > label { font-size: 13px; line-height: 1.45; }
 }
 @media (max-width: 380px) {
   .cal { gap: 3px; }

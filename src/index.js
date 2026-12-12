@@ -344,9 +344,44 @@ async function getMonthComments(env, keyword) {
   return results || [];
 }
 
+/* 自动补表：首次请求时确保 students 表存在，并给老库的 payments 补上 student_id 列 */
+let schemaReady = false;
+async function ensureSchema(env) {
+  if (schemaReady) return;
+  try {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS students (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         name TEXT NOT NULL UNIQUE,
+         gender TEXT,
+         grade TEXT,
+         created_at TEXT
+       )`
+    ).run();
+  } catch (e) { /* 已存在 */ }
+  try {
+    await env.DB.prepare(`ALTER TABLE payments ADD COLUMN student_id INTEGER`).run();
+  } catch (e) { /* 列已存在 */ }
+  try {
+    const n = await env.DB.prepare(`SELECT COUNT(*) AS c FROM students`).first();
+    if (!n || !Number(n.c)) {
+      await env.DB.prepare(
+        `INSERT INTO students (name, gender, grade, created_at) VALUES (?, ?, ?, ?)`
+      )
+        .bind('刘知恩', '女', '四年级上学期', nowISO())
+        .run();
+    }
+  } catch (e) { /* 忽略 */ }
+  schemaReady = true;
+}
+
 async function bootstrap(env, me, paymentId) {
   const payments = (
-    await env.DB.prepare(`SELECT * FROM payments ORDER BY paid_at DESC, id DESC`).all()
+    await env.DB.prepare(
+      `SELECT p.*, s.name AS student_name, s.gender AS student_gender, s.grade AS student_grade
+         FROM payments p LEFT JOIN students s ON s.id = p.student_id
+        ORDER BY p.paid_at DESC, p.id DESC`
+    ).all()
   ).results || [];
 
   let active = null;
@@ -376,9 +411,12 @@ async function bootstrap(env, me, paymentId) {
       ).all()
     ).results || [];
 
+  const students = (await env.DB.prepare(`SELECT * FROM students ORDER BY id ASC`).all()).results || [];
+
   const out = {
     me,
     today: todayCN(),
+    students,
     payments,
     payment_stats: paymentStats,
     active_payment: active,
@@ -404,6 +442,7 @@ async function bootstrap(env, me, paymentId) {
 /* ------------------------------ 路由 ------------------------------ */
 
 async function handleApi(request, env) {
+  await ensureSchema(env);
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api/, '') || '/';
   const method = request.method.toUpperCase();
@@ -475,11 +514,33 @@ async function handleApi(request, env) {
     if (totalHours <= 0 || totalHours > 200) fail(400, '总课时设置不合理');
     const studyCounts = body.study_counts ? 1 : 0;
 
+    // 学生：同名的直接更新性别年级，新的就建一条
+    const sName = String(body.student_name || '').trim();
+    const sGender = String(body.student_gender || '').trim();
+    const sGrade = String(body.student_grade || '').trim();
+    let studentId = null;
+    if (sName) {
+      const ex = await env.DB.prepare(`SELECT id FROM students WHERE name = ?`).bind(sName).first();
+      if (ex) {
+        studentId = ex.id;
+        await env.DB.prepare(`UPDATE students SET gender = ?, grade = ? WHERE id = ?`)
+          .bind(sGender || null, sGrade || null, studentId)
+          .run();
+      } else {
+        const r = await env.DB.prepare(
+          `INSERT INTO students (name, gender, grade, created_at) VALUES (?, ?, ?, ?)`
+        )
+          .bind(sName, sGender || null, sGrade || null, nowISO())
+          .run();
+        studentId = r.meta.last_row_id;
+      }
+    }
+
     const res = await env.DB.prepare(
-      `INSERT INTO payments (paid_at, start_at, amount, total_hours, study_counts, note, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO payments (paid_at, start_at, amount, total_hours, study_counts, note, student_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
-      .bind(paidAt, startAt, amount, totalHours, studyCounts, body.note || null, nowISO())
+      .bind(paidAt, startAt, amount, totalHours, studyCounts, body.note || null, studentId, nowISO())
       .run();
     const paymentId = res.meta.last_row_id;
 

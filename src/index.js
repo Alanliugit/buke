@@ -363,6 +363,22 @@ async function ensureSchema(env) {
     await env.DB.prepare(`ALTER TABLE payments ADD COLUMN student_id INTEGER`).run();
   } catch (e) { /* 列已存在 */ }
   try {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS exams (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         student_id INTEGER,
+         name TEXT NOT NULL,
+         exam_date TEXT NOT NULL,
+         grade TEXT,
+         chinese REAL,
+         math REAL,
+         english REAL,
+         note TEXT,
+         created_at TEXT
+       )`
+    ).run();
+  } catch (e) { /* 已存在 */ }
+  try {
     const n = await env.DB.prepare(`SELECT COUNT(*) AS c FROM students`).first();
     if (!n || !Number(n.c)) {
       await env.DB.prepare(
@@ -412,11 +428,13 @@ async function bootstrap(env, me, paymentId) {
     ).results || [];
 
   const students = (await env.DB.prepare(`SELECT * FROM students ORDER BY id ASC`).all()).results || [];
+  const exams = (await env.DB.prepare(`SELECT * FROM exams ORDER BY exam_date DESC, id DESC`).all()).results || [];
 
   const out = {
     me,
     today: todayCN(),
     students,
+    exams,
     payments,
     payment_stats: paymentStats,
     active_payment: active,
@@ -702,6 +720,66 @@ async function handleApi(request, env) {
     await requireUser(request, env);
     const kw = url.searchParams.get('q') || '';
     return json({ comments: await getMonthComments(env, kw) });
+  }
+
+  /* ---- 月考成绩 ---- */
+  if (path === '/exams' && method === 'POST') {
+    await requireAdmin(request, env);
+    const name = String(body.name || '').trim() || '月考';
+    const examDate = String(body.exam_date || '').trim();
+    if (!isDate(examDate)) fail(400, '请选择考试日期');
+    const num = (v) => {
+      if (v === undefined || v === null || v === '') return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+    const res = await env.DB.prepare(
+      `INSERT INTO exams (student_id, name, exam_date, grade, chinese, math, english, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        Number(body.student_id) || null,
+        name,
+        examDate,
+        String(body.grade || '').trim() || null,
+        num(body.chinese), num(body.math), num(body.english),
+        String(body.note || '').trim() || null,
+        nowISO()
+      )
+      .run();
+    return json({ ok: true, id: res.meta.last_row_id });
+  }
+
+  const examMatch = path.match(/^\/exams\/(\d+)$/);
+  if (examMatch && method === 'PATCH') {
+    await requireAdmin(request, env);
+    const id = Number(examMatch[1]);
+    const num = (v) => {
+      if (v === undefined) return undefined;
+      if (v === null || v === '') return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+    const sets = [];
+    const vals = [];
+    const put = (col, v) => { if (v !== undefined) { sets.push(`${col} = ?`); vals.push(v); } };
+    put('name', body.name === undefined ? undefined : (String(body.name).trim() || '月考'));
+    put('exam_date', body.exam_date === undefined ? undefined : String(body.exam_date).trim());
+    put('grade', body.grade === undefined ? undefined : (String(body.grade).trim() || null));
+    put('chinese', num(body.chinese));
+    put('math', num(body.math));
+    put('english', num(body.english));
+    put('note', body.note === undefined ? undefined : (String(body.note).trim() || null));
+    if (!sets.length) return json({ ok: true });
+    vals.push(id);
+    await env.DB.prepare(`UPDATE exams SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
+    return json({ ok: true });
+  }
+
+  if (examMatch && method === 'DELETE') {
+    await requireAdmin(request, env);
+    await env.DB.prepare(`DELETE FROM exams WHERE id = ?`).bind(Number(examMatch[1])).run();
+    return json({ ok: true });
   }
 
   /* ---- 分享链接（给老师看的只读链接） ---- */

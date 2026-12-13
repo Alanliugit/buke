@@ -185,10 +185,18 @@ function latestPaymentId() {
   return ps.length ? ps[0].id : null;
 }
 
+/** 历史期次要不要锁成只读。补齐旧期数据时把它改成 false，补完再改回 true */
+const HISTORY_READONLY = false;
+
 /** 现在看的是不是历史期次（不是最新一期） */
 function isHistoryPeriod() {
   const p = S.data.active_payment;
   return !!(p && p.id !== latestPaymentId());
+}
+
+/** 当前这一期是不是"只读的历史期" */
+function historyLocked() {
+  return isHistoryPeriod() && HISTORY_READONLY;
 }
 
 /** 概览顶部的期次切换条 */
@@ -379,7 +387,7 @@ function renderOverview() {
       </div>
     </div>
 
-    ${isAdmin() && !isHistoryPeriod() && fewLeftDays()
+    ${isAdmin() && !historyLocked() && fewLeftDays()
       ? `<div class="alert-red">⚠ 课时只剩 ${fewLeftDays()} 天（未补 ${hs(st.left)}），预计 ${fmtMD(
           cycleEnd()
         )} 上完，请提前安排时间</div>`
@@ -436,7 +444,7 @@ function nextCard(l) {
     </div>
     <div class="next-actions">
       ${
-        isHistoryPeriod()
+        historyLocked()
           ? `<span class="hist-tag">历史期次 · 只读</span><button class="btn" data-act="lesson" data-id="${l.id}">查看详情</button>`
           : `<button class="btn primary" data-act="${isAdmin() ? 'confirm' : 'lesson'}" data-id="${l.id}">${isAdmin() ? btn : '查看详情'}</button>
              ${isAdmin() && study ? `<button class="btn" data-act="cancel-study" data-id="${l.id}">取消自习</button>` : ''}
@@ -1189,7 +1197,7 @@ async function confirmStudy(id) {
 function openLesson(id, presetStatus, opts = {}) {
   const l = lessonById(id);
   if (!l) return;
-  const admin = isAdmin() && !isHistoryPeriod(); // 历史期次只读，避免手滑改掉旧记录
+  const admin = isAdmin() && !historyLocked(); // 历史期默认只读，HISTORY_READONLY=false 时可补齐旧数据
   const cancelStudy = !!opts.cancelStudy;
   const initStatus = presetStatus || (l.status === 'done' && isStudy(l) && !countIt(l) ? 'study' : l.status);
   const min = l.actual_minutes || l.planned_minutes;

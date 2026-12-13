@@ -18,6 +18,7 @@ const S = {
   month: null,
   query: '',
   filter: 'all',
+  pid: null, // 正在查看第几期（null = 最新一期）
 };
 
 /* ------------------------------ 小工具 ------------------------------ */
@@ -179,6 +180,37 @@ function calcStats() {
   };
 }
 
+function latestPaymentId() {
+  const ps = S.data.payments || [];
+  return ps.length ? ps[0].id : null;
+}
+
+/** 现在看的是不是历史期次（不是最新一期） */
+function isHistoryPeriod() {
+  const p = S.data.active_payment;
+  return !!(p && p.id !== latestPaymentId());
+}
+
+/** 概览顶部的期次切换条 */
+function periodBar() {
+  const ps = S.data.payments || [];
+  if (ps.length <= 1) return '';
+  const asc = ps.slice().reverse(); // 第 1 期排在最左
+  const cur = S.data.active_payment ? S.data.active_payment.id : null;
+  const stats = S.data.payment_stats || [];
+  const chips = asc
+    .map((p, i) => {
+      const st = stats.find((x) => x.payment_id === p.id) || {};
+      const on = p.id === cur;
+      return `<button class="pd-chip${on ? ' on' : ''}" data-act="period" data-id="${p.id}">
+        <b>第 ${i + 1} 期</b>
+        <span>${fmtMD(startOf(p))}–${fmtMD(st.max_d || startOf(p))}<i> · ${Number(p.total_hours)}h</i></span>
+      </button>`;
+    })
+    .join('');
+  return `<div class="pd-bar">${chips}</div>`;
+}
+
 function cycleEnd() {
   const ls = lessons();
   if (!ls.length) return startOf(S.data.active_payment);
@@ -237,7 +269,7 @@ function showLogin() {
 }
 
 async function load() {
-  const data = await req('/bootstrap');
+  const data = await req('/bootstrap' + (S.pid ? `?payment_id=${S.pid}` : ''));
   S.data = data;
   if (!S.month) S.month = (data.today || todayStr()).slice(0, 7);
   render();
@@ -266,7 +298,7 @@ function renderHeader() {
   const me = S.data.me;
   const p = S.data.active_payment;
   el('cycle-text').textContent = p
-    ? `${fmtMD(startOf(p))} 起 · 共 ${p.total_hours} 小时 · 预计上到 ${fmtMD(cycleEnd())}`
+    ? `${isHistoryPeriod() ? '历史期次 · ' : ''}${fmtMD(startOf(p))} 起 · 共 ${p.total_hours} 小时 · 预计上到 ${fmtMD(cycleEnd())}`
     : '还没有登记缴费';
   if (me.role !== 'admin') {
     // 老师打开的只读分享页：不显示链接名字，也不给「退出」（点了会跳到登录页）
@@ -283,8 +315,8 @@ function renderHeader() {
 
 function renderTabs() {
   const tabs = isAdmin()
-    ? [['overview', '概览'], ['payments', '缴费'], ['comments', '评语'], ['settings', '设置']]
-    : [['overview', '概览']];
+    ? [['overview', '概览'], ['scores', '成绩'], ['payments', '缴费'], ['comments', '评语'], ['settings', '设置']]
+    : [['overview', '概览'], ['scores', '成绩']];
   el('tabs').innerHTML = tabs
     .map(([k, label]) => `<button class="tab ${S.tab === k ? 'active' : ''}" data-act="tab" data-tab="${k}">${label}</button>`)
     .join('');
@@ -294,8 +326,9 @@ function renderView() {
   const v = el('view');
   const bar = ''; // 只读提示已经放到顶部，页内不再重复
   let html = '';
-  if (!isAdmin()) S.tab = 'overview';
+  if (!isAdmin() && S.tab !== 'overview' && S.tab !== 'scores') S.tab = 'overview';
   if (S.tab === 'overview') html = renderOverview();
+  else if (S.tab === 'scores') html = renderScores();
   else if (S.tab === 'payments') html = renderPayments();
   else if (S.tab === 'comments') html = renderComments();
   else if (S.tab === 'settings') html = renderSettings();
@@ -320,6 +353,7 @@ function renderOverview() {
   const next = nextLesson();
   return `
     ${studentLine()}
+    ${periodBar()}
     <div class="stats">
       <div class="stat">
         <div class="label">本期总课时</div>
@@ -340,12 +374,12 @@ function renderOverview() {
         ${st.leaveCount > 0 ? '<div class="sub">课时已往后排</div>' : ''}
       </div>
       <div class="stat">
-        <div class="label">预计补课到</div>
+        <div class="label">${isHistoryPeriod() ? '本期结束' : '预计补课到'}</div>
         <div class="num date">${fmtMD(cycleEnd())}</div>
       </div>
     </div>
 
-    ${isAdmin() && fewLeftDays()
+    ${isAdmin() && !isHistoryPeriod() && fewLeftDays()
       ? `<div class="alert-red">⚠ 课时只剩 ${fewLeftDays()} 天（未补 ${hs(st.left)}），预计 ${fmtMD(
           cycleEnd()
         )} 上完，请提前安排时间</div>`
@@ -369,7 +403,7 @@ function renderOverview() {
     ${monthCalCard()}
 
     ${isAdmin() ? `<div class="card">
-      <div class="card-head"><h3>缴费信息</h3><span class="muted">最近一次</span></div>
+      <div class="card-head"><h3>缴费信息</h3><span class="muted">${isHistoryPeriod() ? '本期' : '最近一次'}</span></div>
       <div class="pay-row" style="border:0;padding:0">
         <div class="pay-main">
           <div class="pay-amount">¥ ${Number(p.amount).toLocaleString('zh-CN')}${
@@ -401,9 +435,13 @@ function nextCard(l) {
       <div class="next-meta">${slotLabel(l.slot)} · ${hm(l.planned_minutes)}${l.is_makeup ? ' · 补课' : ''}${study && !countIt(l) ? ' · 不计课时' : ''}</div>
     </div>
     <div class="next-actions">
-      <button class="btn primary" data-act="${isAdmin() ? 'confirm' : 'lesson'}" data-id="${l.id}">${isAdmin() ? btn : '查看详情'}</button>
-      ${isAdmin() && study ? `<button class="btn" data-act="cancel-study" data-id="${l.id}">取消自习</button>` : ''}
-      ${isAdmin() ? `<button class="btn btn-leave" data-act="leave" data-id="${l.id}">请假</button>` : ''}
+      ${
+        isHistoryPeriod()
+          ? `<span class="hist-tag">历史期次 · 只读</span><button class="btn" data-act="lesson" data-id="${l.id}">查看详情</button>`
+          : `<button class="btn primary" data-act="${isAdmin() ? 'confirm' : 'lesson'}" data-id="${l.id}">${isAdmin() ? btn : '查看详情'}</button>
+             ${isAdmin() && study ? `<button class="btn" data-act="cancel-study" data-id="${l.id}">取消自习</button>` : ''}
+             ${isAdmin() ? `<button class="btn btn-leave" data-act="leave" data-id="${l.id}">请假</button>` : ''}`
+      }
     </div>
   </div>`;
 }
@@ -421,7 +459,8 @@ function calMonths() {
   const pay = S.data.active_payment;
   if (!pay) return [];
   const today = S.data.today || todayStr();
-  const from = today > startOf(pay) ? today : startOf(pay);
+  // 历史期次从缴费起始日所在的月份开始算，不跟着今天走
+  const from = isHistoryPeriod() ? startOf(pay) : today > startOf(pay) ? today : startOf(pay);
   const first = from.slice(0, 7);
   const end = (cycleEnd() || startOf(pay)).slice(0, 7);
   const out = [first];
@@ -493,7 +532,11 @@ function monthCalCard() {
   return `<div class="card">
     <div class="card-head">
       <h3>补课概况</h3>
-      <span class="muted">还剩 ${leftDays()} 天 · 未补 ${hs(calcStats().left)} · 预计上到 ${fmtMD(endDate)}</span>
+      <span class="muted">${
+        isHistoryPeriod()
+          ? `本期已结束 · 未补 ${hs(calcStats().left)} · 结束 ${fmtMD(endDate)}`
+          : `还剩 ${leftDays()} 天 · 未补 ${hs(calcStats().left)} · 预计上到 ${fmtMD(endDate)}`
+      }</span>
     </div>
     <div class="mcal-wrap">${months.map(monthCalHTML).join('')}</div>
     <div class="mcal-legend">
@@ -718,6 +761,227 @@ function lessonRowHTML(l) {
   </div>`;
 }
 
+/* ------------------------------ 成绩 ------------------------------ */
+
+const SUBJECTS = [
+  ['chinese', '语文', '#2563eb'],
+  ['math', '数学', '#0f9d58'],
+  ['english', '英语', '#d97706'],
+];
+
+function examList() {
+  return S.data.exams || []; // 已按日期倒序
+}
+
+function scoreOf(e, k) {
+  const v = e[k];
+  return v === null || v === undefined || v === '' ? null : Number(v);
+}
+
+const numText = (v) => (Number.isInteger(Number(v)) ? String(Number(v)) : String(Number(v)));
+
+/** 某一科的分数序列（时间正序，只留有分数的） */
+function seriesOf(key) {
+  return examList()
+    .slice()
+    .reverse()
+    .map((e) => ({ d: e.exam_date, v: scoreOf(e, key) }))
+    .filter((x) => x.v !== null);
+}
+
+/** 跟同科上一次比：返回 null（没有上一次）或差值 */
+function diffWithPrev(exam, key) {
+  const list = examList();
+  const idx = list.findIndex((x) => x.id === exam.id);
+  if (idx < 0) return null;
+  for (let i = idx + 1; i < list.length; i += 1) {
+    const v = scoreOf(list[i], key);
+    if (v !== null) return scoreOf(exam, key) - v;
+  }
+  return null;
+}
+
+function diffTag(d) {
+  if (d === null) return '';
+  if (d > 0) return `<i class="sc-diff up">↑${numText(d)}</i>`;
+  if (d < 0) return `<i class="sc-diff down">↓${numText(-d)}</i>`;
+  return '<i class="sc-diff flat">—</i>';
+}
+
+/** 三科趋势小卡：只显示有分数的科目 */
+function trendCards() {
+  const cards = SUBJECTS.map(([k, label, color]) => {
+    const s = seriesOf(k);
+    if (!s.length) return '';
+    const last = s[s.length - 1];
+    const prev = s.length > 1 ? s[s.length - 2].v : null;
+    const d = prev === null ? null : last.v - prev;
+    const tag = prev === null ? '<i class="sc-diff flat">首次</i>' : diffTag(d);
+    return `<div class="sc-trend" style="--c:${color}">
+      <div class="sc-subj">${label}</div>
+      <div class="sc-score">${numText(last.v)}${tag}</div>
+      <div class="sc-when">${fmtMD(last.d)}</div>
+    </div>`;
+  }).join('');
+  return cards ? `<div class="sc-trends">${cards}</div>` : '';
+}
+
+/** 折线图：一个图里画有数据的科目，横轴按考试日期 */
+function scoreChart() {
+  const dates = Array.from(new Set(examList().map((e) => e.exam_date))).sort();
+  const lines = SUBJECTS.map(([k, label, color]) => ({ label, color, pts: seriesOf(k) })).filter(
+    (l) => l.pts.length >= 1
+  );
+  if (dates.length < 2 || !lines.length) return '';
+  const all = lines.flatMap((l) => l.pts.map((p) => p.v));
+  let min = Math.min(...all);
+  let max = Math.max(...all);
+  const span = Math.max(4, max - min);
+  min = Math.max(0, Math.floor(min - span * 0.25));
+  max = Math.ceil(max + span * 0.25);
+  const W = 340;
+  const H = 150;
+  const PL = 28;
+  const PR = 12;
+  const PT = 12;
+  const PB = 20;
+  const x = (d) => PL + ((W - PL - PR) * dates.indexOf(d)) / Math.max(1, dates.length - 1);
+  const y = (v) => H - PB - ((H - PB - PT) * (v - min)) / Math.max(1, max - min);
+
+  const grid = [0, 0.5, 1]
+    .map((t) => {
+      const v = min + (max - min) * (1 - t);
+      const yy = PT + (H - PB - PT) * t;
+      return `<line x1="${PL}" y1="${yy}" x2="${W - PR}" y2="${yy}" stroke="#eef1f7" stroke-width="1" />
+        <text x="${PL - 6}" y="${yy + 3.5}" text-anchor="end" font-size="9" fill="#98a4b6">${Math.round(v)}</text>`;
+    })
+    .join('');
+
+  const paths = lines
+    .map((l) => {
+      const pts = l.pts.map((p) => `${x(p.d).toFixed(1)},${y(p.v).toFixed(1)}`);
+      const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p}`).join(' ');
+      const dots = l.pts
+        .map((p) => `<circle cx="${x(p.d).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="2.6" fill="#fff" stroke="${l.color}" stroke-width="2" />`)
+        .join('');
+      const line = l.pts.length >= 2
+        ? `<path d="${d}" fill="none" stroke="${l.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`
+        : '';
+      return line + dots;
+    })
+    .join('');
+
+  const xLabels = [dates[0], dates[dates.length - 1]]
+    .map((d, i) => `<text x="${x(d).toFixed(1)}" y="${H - 6}" text-anchor="${i ? 'end' : 'start'}" font-size="9" fill="#98a4b6">${d.slice(5).replace('-', '/')}</text>`)
+    .join('');
+
+  return `<div class="card sc-card">
+    <div class="card-head"><h3>分数变化</h3><span class="muted">${dates.length} 次考试</span></div>
+    <svg class="sc-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="月考分数折线图">${grid}${paths}${xLabels}</svg>
+    <div class="sc-legend">${lines.map((l) => `<span><i style="background:${l.color}"></i>${l.label}</span>`).join('')}</div>
+  </div>`;
+}
+
+function renderScores() {
+  const list = examList();
+  const head = `<div class="toolbar">
+      <h2 style="margin:0">成绩</h2>
+      ${isAdmin() ? '<button class="btn primary sm" data-act="exam-new">＋ 录入月考</button>' : ''}
+    </div>`;
+
+  if (!list.length) {
+    return `${head}
+    <div class="card"><div class="empty">
+      还没有录入月考成绩<br /><br />
+      ${isAdmin() ? '<button class="btn primary" data-act="exam-new">＋ 录入第一次月考</button>' : '等家长录入后就能看到'}
+    </div></div>`;
+  }
+
+  const rows = list
+    .map((e) => {
+      const scores = SUBJECTS.map(([k, label, color]) => {
+        const v = scoreOf(e, k);
+        if (v === null) return '';
+        return `<span class="es" style="--c:${color}"><b>${label}</b>${numText(v)}${diffTag(diffWithPrev(e, k))}</span>`;
+      }).join('');
+      return `<div class="exam-row">
+        <div class="exam-main">
+          <div class="exam-title">${esc(e.name || '月考')}
+            <span class="exam-meta">${fmtMD(e.exam_date)}${e.grade ? ' · ' + esc(e.grade) : ''}</span>
+          </div>
+          <div class="exam-scores">${scores}</div>
+          ${e.note ? `<div class="exam-note">${esc(e.note)}</div>` : ''}
+        </div>
+        ${isAdmin() ? `<div class="lr-right">
+          <button class="btn sm" data-act="exam-edit" data-id="${e.id}">修改</button>
+          <button class="btn sm danger" data-act="exam-del" data-id="${e.id}">删除</button>
+        </div>` : ''}
+      </div>`;
+    })
+    .join('');
+
+  return `${head}
+    ${trendCards()}
+    ${scoreChart()}
+    <div class="card">${rows}</div>
+    <div class="hint" style="margin-top:10px">
+      分数按你填的原始分显示，不换算百分比。哪一科现在没补，留空就行，以后考了再填。
+    </div>`;
+}
+
+function openExam(id) {
+  const e = id ? examList().find((x) => x.id === id) : null;
+  const stu = currentStudent() || {};
+  const today = S.data.today || todayStr();
+  const defGrade = (e && e.grade) || stu.grade || '四年级上学期';
+  const defName = e ? e.name : `${Number(today.slice(5, 7))}月月考`;
+  const val = (k) => {
+    if (!e) return '';
+    const v = scoreOf(e, k);
+    return v === null ? '' : numText(v);
+  };
+  openModal({
+    title: e ? '修改月考成绩' : '录入月考成绩',
+    body: `
+      <div class="field"><label>考试名称</label>
+        <input type="text" id="e-name" value="${esc(defName)}" placeholder="例如 12月月考" /></div>
+      <div class="field"><label>考试日期</label>
+        <input type="date" id="e-date" value="${e ? e.exam_date : today}" /></div>
+      <div class="field"><label>当时的年级</label>
+        <select id="e-grade">${gradeOptions(defGrade)}</select></div>
+      <div class="field"><label>分数（哪科没考就留空）</label>
+        <div class="es-inputs">
+          <label><span>语文</span><input type="number" id="e-chinese" step="0.5" inputmode="decimal" value="${val('chinese')}" placeholder="—" /></label>
+          <label><span>数学</span><input type="number" id="e-math" step="0.5" inputmode="decimal" value="${val('math')}" placeholder="—" /></label>
+          <label><span>英语</span><input type="number" id="e-english" step="0.5" inputmode="decimal" value="${val('english')}" placeholder="—" /></label>
+        </div>
+      </div>
+      <div class="field"><label>备注（可选）</label>
+        <input type="text" id="e-note" value="${esc((e && e.note) || '')}" placeholder="例如 这次数学偏难" /></div>`,
+    footer: `<button class="btn" data-act="modal-close">取消</button><button class="btn primary" id="e-save">保存</button>`,
+  });
+  $('#e-save').onclick = async () => {
+    const body = {
+      name: $('#e-name').value.trim() || '月考',
+      exam_date: $('#e-date').value,
+      grade: $('#e-grade').value,
+      chinese: $('#e-chinese').value,
+      math: $('#e-math').value,
+      english: $('#e-english').value,
+      note: $('#e-note').value.trim(),
+    };
+    if (!body.exam_date) return toast('请选择考试日期', 'err');
+    if (!body.chinese && !body.math && !body.english) return toast('至少填一科分数', 'err');
+    try {
+      if (e) await req('/exams/' + e.id, { method: 'PATCH', body });
+      else await req('/exams', { method: 'POST', body });
+      closeModal();
+      toast(e ? '成绩已更新' : '成绩已录入');
+      await reload();
+    } catch (err) { toast(err.message, 'err'); }
+  };
+}
+
 /* ------------------------------ 缴费 ------------------------------ */
 
 function renderPayments() {
@@ -925,7 +1189,7 @@ async function confirmStudy(id) {
 function openLesson(id, presetStatus, opts = {}) {
   const l = lessonById(id);
   if (!l) return;
-  const admin = isAdmin();
+  const admin = isAdmin() && !isHistoryPeriod(); // 历史期次只读，避免手滑改掉旧记录
   const cancelStudy = !!opts.cancelStudy;
   const initStatus = presetStatus || (l.status === 'done' && isStudy(l) && !countIt(l) ? 'study' : l.status);
   const min = l.actual_minutes || l.planned_minutes;
@@ -1407,7 +1671,28 @@ document.addEventListener('click', async (e) => {
     renderView();
     return;
   }
+  if (act === 'period') {
+    S.pid = Number(target.dataset.id);
+    if (!S.pid) S.pid = null;
+    await reload();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
   if (act === 'lesson') { openLesson(target.dataset.id); return; }
+
+  /* ---- 成绩 ---- */
+  if (act === 'exam-new') { openExam(); return; }
+  if (act === 'exam-edit') { openExam(Number(target.dataset.id)); return; }
+  if (act === 'exam-del') {
+    const ok = await confirmDialog({ title: '删除这次考试记录', message: '删除后这一天的三科分数都会一起删掉，确定吗？', okText: '删除' });
+    if (!ok) return;
+    try {
+      await req('/exams/' + target.dataset.id, { method: 'DELETE' });
+      toast('已删除');
+      await reload();
+    } catch (err) { toast(err.message, 'err'); }
+    return;
+  }
   if (act === 'confirm') {
     const l = lessonById(target.dataset.id);
     if (l && isStudy(l) && !countIt(l)) { confirmStudy(target.dataset.id); return; }

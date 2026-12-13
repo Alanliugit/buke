@@ -462,17 +462,24 @@ function fewLeftDays() {
   return d > 0 && d <= 3 ? d : 0;
 }
 
-/** 需要显示哪几个月：从今天（或缴费日）所在月，到本期结束所在月 */
+/** 需要显示哪几个月：从本期开始那一天所在的月，一直到本期结束所在的月（最多 4 个月） */
 function calMonths() {
   const pay = S.data.active_payment;
   if (!pay) return [];
-  const today = S.data.today || todayStr();
-  // 历史期次从缴费起始日所在的月份开始算，不跟着今天走
-  const from = isHistoryPeriod() ? startOf(pay) : today > startOf(pay) ? today : startOf(pay);
-  const first = from.slice(0, 7);
-  const end = (cycleEnd() || startOf(pay)).slice(0, 7);
-  const out = [first];
-  if (end > first) out.push(end);
+  const startYm = startOf(pay).slice(0, 7);
+  const endYm = (cycleEnd() || startOf(pay)).slice(0, 7);
+  const out = [];
+  let [y, m] = startYm.split('-').map(Number);
+  while (out.length < 4) {
+    const ym = `${y}-${String(m).padStart(2, '0')}`;
+    out.push(ym);
+    if (ym >= endYm) break;
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
   return out;
 }
 

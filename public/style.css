@@ -384,7 +384,19 @@ h3 { font-size: 15px; margin: 0; font-weight: 600; }
 
 /* ---------------- 评语 ---------------- */
 .search-bar { display: flex; gap: 8px; margin-bottom: 12px; }
+@media (max-width: 480px) {
+  .cmt-bar input[type="date"] { flex: 1 1 150px; width: auto; min-width: 0; }
+}
 .comment-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 10px; box-shadow: var(--shadow); }
+.comment-card:not(.open) { padding: 12px 16px; }
+.comment-card:not(.open) .comment-top { margin-bottom: 0; }
+.cmt-actions { margin-left: auto; display: flex; gap: 6px; }
+.cmt-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.cmt-label { font-size: 13px; color: var(--muted); }
+.cmt-bar input[type="date"] {
+  flex: 0 0 auto; width: 168px; height: 40px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 16px; color: var(--text);
+}
 .comment-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .comment-text { white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.7; color: #2b3646; }
 .empty { text-align: center; color: var(--muted-2); padding: 40px 10px; font-size: 14px; }

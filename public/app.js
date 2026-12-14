@@ -17,6 +17,8 @@ const S = {
   view: localStorage.getItem(STORE_VIEW) || (window.innerWidth < 640 ? 'list' : 'calendar'),
   month: null,
   query: '',
+  cmtDate: '', // 评语页：只看某一天
+  cmtOpen: new Set(), // 评语页：展开了哪几条
   filter: 'all',
   pid: null, // 正在查看第几期（null = 最新一期）
 };
@@ -1053,33 +1055,63 @@ function renderPayments() {
 /* ------------------------------ 评语 ------------------------------ */
 
 function renderComments() {
+  const day = S.cmtDate || '';
+  const all = S.data.comments || [];
+  const dayCount = day ? all.filter((c) => c.date === day).length : 0;
   return `
     <div class="toolbar"><h2 style="margin:0">老师评语</h2>
-      <span class="muted">共 ${(S.data.comments || []).length} 条</span></div>
-    <div class="search-bar">
-      <input type="text" data-role="comment-search" placeholder="搜索评语内容或日期，例如 12月 或 注意力" />
+      <span class="muted">${day ? `这天 ${dayCount} 条` : `共 ${all.length} 条`}</span></div>
+    <div class="cmt-bar">
+      ${day ? '' : '<span class="cmt-label">看哪天</span>'}
+      <input type="date" data-role="cmt-date" value="${day}" aria-label="选哪天看评语" />
+      ${day ? '<button class="btn sm" data-act="cmt-clear">看全部</button>' : ''}
+      ${day ? `<span class="muted">${fmtMD(day)} ${wd(day)}</span>` : ''}
     </div>
+    ${
+      day
+        ? ''
+        : `<div class="search-bar">
+      <input type="text" data-role="comment-search" placeholder="搜索评语内容或日期，例如 12月 或 注意力" />
+    </div>`
+    }
     <div id="comment-list">${commentListHTML()}</div>`;
 }
 
 function commentListHTML() {
-  const q = S.query.trim();
-  const list = (S.data.comments || []).filter((c) =>
-    !q || (c.comment || '').includes(q) || (c.date || '').includes(q) || fmtMD(c.date).includes(q)
-  );
+  const day = S.cmtDate || '';
+  const q = day ? '' : S.query.trim();
+  const list = (S.data.comments || []).filter((c) => {
+    if (day) return c.date === day;
+    return !q || (c.comment || '').includes(q) || (c.date || '').includes(q) || fmtMD(c.date).includes(q);
+  });
   if (!list.length) {
-    return `<div class="card"><div class="empty">${q ? '没有找到相关评语' : '还没有评语，上完课后在课表里粘贴保存'}</div></div>`;
+    const msg = day
+      ? `${fmtMD(day)} ${wd(day)} 没有评语`
+      : q
+      ? '没有找到相关评语'
+      : '还没有评语，上完课后在课表里粘贴保存';
+    return `<div class="card"><div class="empty">${msg}</div></div>`;
   }
   return list
-    .map((c) => `<div class="comment-card">
+    .map((c) => {
+      const open = !!day || S.cmtOpen.has(c.id); // 选了某一天就直接展开
+      return `<div class="comment-card ${open ? 'open' : ''}">
       <div class="comment-top">
         <b>${fmtMD(c.date)}</b><span class="muted">${wd(c.date)} · ${slotLabel(c.slot)} · ${hm(
-      c.actual_minutes || c.planned_minutes
-    )}</span>
-        ${isAdmin() ? `<button class="btn sm ghost" style="margin-left:auto" data-act="lesson" data-id="${c.id}">编辑</button>` : ''}
+        c.actual_minutes || c.planned_minutes
+      )}</span>
+        <span class="cmt-actions">
+          ${isAdmin() ? `<button class="btn sm ghost" data-act="lesson" data-id="${c.id}">编辑</button>` : ''}
+          ${
+            day
+              ? ''
+              : `<button class="btn sm ghost" data-act="cmt-toggle" data-id="${c.id}">${open ? '收起' : '展开'}</button>`
+          }
+        </span>
       </div>
-      <div class="comment-text">${esc(c.comment)}</div>
-    </div>`)
+      ${open ? `<div class="comment-text">${esc(c.comment)}</div>` : ''}
+    </div>`;
+    })
     .join('');
 }
 
@@ -1789,6 +1821,20 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (act === 'cmt-toggle') {
+    const id = Number(target.dataset.id);
+    if (S.cmtOpen.has(id)) S.cmtOpen.delete(id);
+    else S.cmtOpen.add(id);
+    refreshComments();
+    return;
+  }
+
+  if (act === 'cmt-clear') {
+    S.cmtDate = '';
+    renderView();
+    return;
+  }
+
   if (act === 'share-copy') {
     const link = `${location.origin}${location.pathname}?share=${target.dataset.token}`;
     const ok = await copyText(link);
@@ -1823,6 +1869,13 @@ document.addEventListener('input', (e) => {
   if (e.target.matches && e.target.matches('[data-role="comment-search"]')) {
     S.query = e.target.value;
     refreshComments();
+  }
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.matches && e.target.matches('[data-role="cmt-date"]')) {
+    S.cmtDate = e.target.value || '';
+    renderView();
   }
 });
 

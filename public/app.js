@@ -1005,6 +1005,7 @@ function renderPayments() {
   const ps = S.data.payments || [];
   const sums = S.data.payment_stats || [];
   const sumOf = (id) => sums.find((s) => s.payment_id === id) || {};
+  const totalAmount = ps.reduce((a, p) => a + (Number(p.amount) || 0), 0);
   let rows = '';
   ps.forEach((p) => {
     const s = sumOf(p.id);
@@ -1035,7 +1036,14 @@ function renderPayments() {
 
   return `
     <div class="toolbar">
-      <h2 style="margin:0">缴费记录</h2>
+      <div class="toolbar-l">
+        <h2 style="margin:0">缴费记录</h2>
+        ${
+          ps.length
+            ? `<span class="pay-total">总金额 <b>¥ ${totalAmount.toLocaleString('zh-CN')}</b></span>`
+            : ''
+        }
+      </div>
       ${isAdmin() ? '<button class="btn primary sm" data-act="add-pay">＋ 登记缴费</button>' : ''}
     </div>
     <div class="card">${rows || '<div class="empty">还没有缴费记录</div>'}</div>
